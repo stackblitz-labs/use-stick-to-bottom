@@ -532,10 +532,17 @@ export const useStickToBottom = (
 			state.resizeDifference = difference;
 
 			/**
-			 * Sometimes the browser can overscroll past the target,
-			 * so check for this and adjust appropriately.
+			 * Sometimes the browser can overscroll past the end, so check for
+			 * this and adjust appropriately. Only past the end: the target sits
+			 * 1px above it, and a view the user scrolled to the very end was
+			 * pulled back by that pixel on every resize (2px at some zoom
+			 * levels).
 			 */
-			if (state.scrollTop > state.targetScrollTop) {
+			const scroll = scrollRef.current;
+			if (
+				scroll &&
+				state.scrollTop > scroll.scrollHeight - scroll.clientHeight
+			) {
 				state.scrollTop = state.targetScrollTop;
 			}
 
