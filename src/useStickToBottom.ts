@@ -553,6 +553,22 @@ export const useStickToBottom = (
 						: optionsRef.current.initial,
 				);
 
+				/**
+				 * An instant scroll lands in this frame. `scrollToBottom` starts
+				 * on the next animation frame, so the frame painted after this
+				 * resize would show the content away from the bottom (on the
+				 * first resize, at its top).
+				 */
+				if (
+					animation === "instant" &&
+					state.isAtBottom &&
+					!state.escapedFromLock &&
+					!isSelecting() &&
+					state.scrollTop < state.calculatedTargetScrollTop
+				) {
+					state.scrollTop = state.calculatedTargetScrollTop;
+				}
+
 				scrollToBottom({
 					animation,
 					wait: true,
