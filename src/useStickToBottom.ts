@@ -422,7 +422,7 @@ export const useStickToBottom = (
 	 * Tracks the user's own input aimed at the scroll element. Only that input
 	 * escapes the lock: `scrollTop` also moves up when the browser clamps it
 	 * (the content or the container shrinking) or another script writes it, and
-	 * those are not the user scrolling away.
+	 * those are not the user scrolling away. End, aimed at it, locks again.
 	 */
 	// biome-ignore lint/correctness/useExhaustiveDependencies: not needed
 	const userInput = useMemo(() => {
@@ -434,6 +434,11 @@ export const useStickToBottom = (
 			if (!state.animation?.ignoreEscapes) {
 				stopScroll();
 			}
+		};
+
+		const returnToLock = () => {
+			setEscapedFromLock(false);
+			setIsAtBottom(true);
 		};
 
 		return {
@@ -483,14 +488,22 @@ export const useStickToBottom = (
 						touchingView = false;
 						return;
 					case "keydown": {
-						const { key, shiftKey } = event as KeyboardEvent;
+						const { key, shiftKey, metaKey } = event as KeyboardEvent;
 						const scrollsUp =
 							key === "PageUp" ||
 							key === "ArrowUp" ||
 							key === "Home" ||
 							(key === " " && shiftKey);
+						/**
+						 * End (Cmd+Down on macOS) goes back to the bottom, so it locks
+						 * again at once. The browser animates to the end as it was when
+						 * the key was pressed: content growing faster than
+						 * `nearBottomOffset` meanwhile left every scroll event short of
+						 * the bottom, and the view behind it.
+						 */
+						const toEnd = key === "End" || (key === "ArrowDown" && metaKey);
 
-						if (!scroll || !scrollsUp || scroll.scrollTop <= 0) {
+						if (!scroll || (scrollsUp ? scroll.scrollTop <= 0 : !toEnd)) {
 							return;
 						}
 
@@ -513,7 +526,11 @@ export const useStickToBottom = (
 							inView ||
 							(lastPointerDownInView && target === globalThis.document?.body)
 						) {
-							escapeLock();
+							if (scrollsUp) {
+								escapeLock();
+							} else {
+								returnToLock();
+							}
 						}
 						return;
 					}
