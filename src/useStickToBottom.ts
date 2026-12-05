@@ -588,6 +588,23 @@ export const useStickToBottom = (
 				}
 
 				/**
+				 * Arriving near the bottom while scrolling down locks again,
+				 * also while the content resizes. The resize guard below drops
+				 * that event, so a user who scrolled back down to a message
+				 * still streaming in (wheel, scrollbar, PageDown) was left
+				 * behind it as it grew.
+				 */
+				if (
+					scrollTop > lastScrollTop &&
+					state.escapedFromLock &&
+					state.isNearBottom
+				) {
+					setEscapedFromLock(false);
+					setIsAtBottom(true);
+					return;
+				}
+
+				/**
 				 * When theres a resize difference ignore the resize event.
 				 */
 				if (state.resizeDifference || scrollTop === ignoreScrollToTop) {
