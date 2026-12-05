@@ -131,6 +131,15 @@ export type StopScroll = () => void;
 const STICK_TO_BOTTOM_OFFSET_PX = 70;
 const SIXTY_FPS_INTERVAL_MS = 1000 / 60;
 const RETAIN_ANIMATION_DURATION_MS = 350;
+const USER_INPUT_EVENTS = [
+	"pointerdown",
+	"pointerup",
+	"pointercancel",
+	"touchstart",
+	"touchend",
+	"touchcancel",
+	"keydown",
+] as const;
 
 let mouseDown = false;
 
@@ -409,6 +418,110 @@ export const useStickToBottom = (
 		setIsAtBottom(false);
 	}, [setEscapedFromLock, setIsAtBottom]);
 
+	/**
+	 * Tracks the user's own input aimed at the scroll element. Only that input
+	 * escapes the lock: `scrollTop` also moves up when the browser clamps it
+	 * (the content or the container shrinking) or another script writes it, and
+	 * those are not the user scrolling away.
+	 */
+	// biome-ignore lint/correctness/useExhaustiveDependencies: not needed
+	const userInput = useMemo(() => {
+		let pointerOnView = false;
+		let touchingView = false;
+		let lastPointerDownInView = false;
+
+		const escapeLock = () => {
+			if (!state.animation?.ignoreEscapes) {
+				stopScroll();
+			}
+		};
+
+		return {
+			/**
+			 * Whether a scroll now comes from the user's hand on the element:
+			 * a pointer held on it (its scrollbar, a text selection drag) or a
+			 * touch. The wheel and the keyboard escape where they happen.
+			 */
+			isScrolling: () => pointerOnView || touchingView,
+
+			handleEvent(event: Event) {
+				const scroll = scrollRef.current;
+				const { target } = event;
+				const inView =
+					!!scroll && target instanceof Node && scroll.contains(target);
+
+				switch (event.type) {
+					case "pointerdown": {
+						pointerOnView = inView;
+						lastPointerDownInView = inView;
+
+						/**
+						 * A press on the element's own scrollbar takes the scroll
+						 * over, so escape now, before the next animation frame
+						 * writes `scrollTop` under the user's drag.
+						 */
+						if (scroll && target === scroll) {
+							const { left } = scroll.getBoundingClientRect();
+							const contentRight =
+								left + scroll.clientLeft + scroll.clientWidth;
+
+							if ((event as PointerEvent).clientX >= contentRight) {
+								escapeLock();
+							}
+						}
+						return;
+					}
+					case "pointerup":
+					case "pointercancel":
+						pointerOnView = false;
+						return;
+					case "touchstart":
+						touchingView = inView;
+						return;
+					case "touchend":
+					case "touchcancel":
+						touchingView = false;
+						return;
+					case "keydown": {
+						const { key, shiftKey } = event as KeyboardEvent;
+						const scrollsUp =
+							key === "PageUp" ||
+							key === "ArrowUp" ||
+							key === "Home" ||
+							(key === " " && shiftKey);
+
+						if (!scroll || !scrollsUp || scroll.scrollTop <= 0) {
+							return;
+						}
+
+						/**
+						 * A key typed into a field edits that field.
+						 */
+						if (
+							target instanceof HTMLElement &&
+							(target.isContentEditable ||
+								/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
+						) {
+							return;
+						}
+
+						/**
+						 * The browser scrolls the element holding the focus, or with
+						 * nothing focused, the element that was last clicked.
+						 */
+						if (
+							inView ||
+							(lastPointerDownInView && target === globalThis.document?.body)
+						) {
+							escapeLock();
+						}
+						return;
+					}
+				}
+			},
+		};
+	}, []);
+
 	const handleScroll = useCallback(
 		({ target }: Event) => {
 			if (target !== scrollRef.current) {
@@ -441,6 +554,23 @@ export const useStickToBottom = (
 			 */
 			setTimeout(() => {
 				/**
+				 * The user scrolling up escapes even while the content resizes
+				 * (a message streaming in). The resize guard below ignores the
+				 * scroll changes layout makes, and a scrollbar or touch drag is
+				 * not one of them.
+				 */
+				if (
+					scrollTop < lastScrollTop &&
+					scrollTop !== ignoreScrollToTop &&
+					userInput.isScrolling() &&
+					!state.animation?.ignoreEscapes
+				) {
+					setEscapedFromLock(true);
+					setIsAtBottom(false);
+					return;
+				}
+
+				/**
 				 * When theres a resize difference ignore the resize event.
 				 */
 				if (state.resizeDifference || scrollTop === ignoreScrollToTop) {
@@ -461,7 +591,11 @@ export const useStickToBottom = (
 					return;
 				}
 
-				if (isScrollingUp) {
+				/**
+				 * Layout moves `scrollTop` up too: the browser clamps it when
+				 * the content or the container shrinks. Only the user escapes.
+				 */
+				if (isScrollingUp && userInput.isScrolling()) {
 					setEscapedFromLock(true);
 					setIsAtBottom(false);
 				}
@@ -475,14 +609,28 @@ export const useStickToBottom = (
 				}
 			}, 1);
 		},
-		[setEscapedFromLock, setIsAtBottom, isSelecting, state],
+		[setEscapedFromLock, setIsAtBottom, isSelecting, userInput, state],
 	);
 
 	const handleWheel = useCallback(
 		({ target, deltaY }: WheelEvent) => {
 			let element = target as HTMLElement;
 
-			while (!["scroll", "auto"].includes(getComputedStyle(element).overflow)) {
+			/**
+			 * Find the element this wheel scrolls, as the browser chains it: the
+			 * nearest ancestor that scrolls vertically and can still move this
+			 * way. (`overflow` reads "hidden auto" with `overflow-x: hidden`, and
+			 * an inner `overflow-y: auto` box with nothing left to scroll passes
+			 * the wheel on.)
+			 */
+			const scrollsThisWay = (candidate: HTMLElement) =>
+				["scroll", "auto"].includes(getComputedStyle(candidate).overflowY) &&
+				(deltaY < 0
+					? candidate.scrollTop > 0
+					: candidate.scrollTop + candidate.clientHeight <
+						candidate.scrollHeight);
+
+			while (!scrollsThisWay(element)) {
 				if (!element.parentElement) {
 					return;
 				}
@@ -513,6 +661,17 @@ export const useStickToBottom = (
 		scrollRef.current?.removeEventListener("wheel", handleWheel);
 		scroll?.addEventListener("scroll", handleScroll, { passive: true });
 		scroll?.addEventListener("wheel", handleWheel, { passive: true });
+
+		for (const type of USER_INPUT_EVENTS) {
+			if (scroll) {
+				globalThis.document?.addEventListener(type, userInput, {
+					capture: true,
+					passive: true,
+				});
+			} else {
+				globalThis.document?.removeEventListener(type, userInput, true);
+			}
+		}
 	}, []);
 
 	const contentRef = useRefCallback((content) => {
