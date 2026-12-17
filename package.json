@@ -31,7 +31,13 @@
     "url": "https://github.com/samdenty/use-stick-to-bottom.git"
   },
   "peerDependencies": {
+    "@types/react": "^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0",
     "react": "^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@types/react": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@egoist/tailwindcss-icons": "^1.8.1",
