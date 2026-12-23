@@ -302,12 +302,18 @@ export const useStickToBottom = (
 				durationElapsed = waitElapsed + (scrollOptions.duration ?? 0);
 			}
 
-			const next = async (): Promise<boolean> => {
-				const promise = new Promise(requestAnimationFrame).then(() => {
+			const runAnimation = (): Promise<boolean> => {
+				let resolveAnimation!: (value: boolean | PromiseLike<boolean>) => void;
+				const promise = new Promise<boolean>((resolve) => {
+					resolveAnimation = resolve;
+				});
+
+				const step = () => {
 					if (!state.isAtBottom) {
 						state.animation = undefined;
 
-						return false;
+						resolveAnimation(false);
+						return;
 					}
 
 					const { scrollTop } = state;
@@ -321,11 +327,13 @@ export const useStickToBottom = (
 					}
 
 					if (isSelecting()) {
-						return next();
+						requestAnimationFrame(step);
+						return;
 					}
 
 					if (waitElapsed > Date.now()) {
-						return next();
+						requestAnimationFrame(step);
+						return;
 					}
 
 					if (
@@ -334,7 +342,8 @@ export const useStickToBottom = (
 						if (state.animation?.behavior === behavior) {
 							if (behavior === "instant") {
 								state.scrollTop = state.calculatedTargetScrollTop;
-								return next();
+								requestAnimationFrame(step);
+								return;
 							}
 
 							state.velocity =
@@ -349,13 +358,15 @@ export const useStickToBottom = (
 							}
 						}
 
-						return next();
+						requestAnimationFrame(step);
+						return;
 					}
 
 					if (durationElapsed > Date.now()) {
 						startTarget = state.calculatedTargetScrollTop;
 
-						return next();
+						requestAnimationFrame(step);
+						return;
 					}
 
 					state.animation = undefined;
@@ -366,18 +377,24 @@ export const useStickToBottom = (
 					 * requested animation.
 					 */
 					if (state.scrollTop < state.calculatedTargetScrollTop) {
-						return scrollToBottom({
-							animation: mergeAnimations(
-								optionsRef.current,
-								optionsRef.current.resize,
-							),
-							ignoreEscapes,
-							duration: Math.max(0, durationElapsed - Date.now()) || undefined,
-						});
+						resolveAnimation(
+							scrollToBottom({
+								animation: mergeAnimations(
+									optionsRef.current,
+									optionsRef.current.resize,
+								),
+								ignoreEscapes,
+								duration:
+									Math.max(0, durationElapsed - Date.now()) || undefined,
+							}),
+						);
+						return;
 					}
 
-					return state.isAtBottom;
-				});
+					resolveAnimation(state.isAtBottom);
+				};
+
+				requestAnimationFrame(step);
 
 				return promise.then((isAtBottom) => {
 					requestAnimationFrame(() => {
@@ -399,7 +416,7 @@ export const useStickToBottom = (
 				return state.animation.promise;
 			}
 
-			return next();
+			return runAnimation();
 		},
 		[setIsAtBottom, isSelecting, state],
 	);
