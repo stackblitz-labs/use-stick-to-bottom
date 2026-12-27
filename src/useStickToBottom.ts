@@ -303,98 +303,101 @@ export const useStickToBottom = (
 			}
 
 			const runAnimation = (): Promise<boolean> => {
-				let resolveAnimation!: (value: boolean | PromiseLike<boolean>) => void;
-				const promise = new Promise<boolean>((resolve) => {
-					resolveAnimation = resolve;
-				});
+				const promise = new Promise<boolean>((resolve, reject) => {
+					const step = () => {
+						try {
+							if (!state.isAtBottom) {
+								state.animation = undefined;
 
-				const step = () => {
-					if (!state.isAtBottom) {
-						state.animation = undefined;
+								resolve(false);
+								return;
+							}
 
-						resolveAnimation(false);
-						return;
-					}
+							const { scrollTop } = state;
+							const tick = performance.now();
+							const tickDelta =
+								(tick - (state.lastTick ?? tick)) / SIXTY_FPS_INTERVAL_MS;
+							state.animation ||= { behavior, promise, ignoreEscapes };
 
-					const { scrollTop } = state;
-					const tick = performance.now();
-					const tickDelta =
-						(tick - (state.lastTick ?? tick)) / SIXTY_FPS_INTERVAL_MS;
-					state.animation ||= { behavior, promise, ignoreEscapes };
+							if (state.animation.behavior === behavior) {
+								state.lastTick = tick;
+							}
 
-					if (state.animation.behavior === behavior) {
-						state.lastTick = tick;
-					}
-
-					if (isSelecting()) {
-						requestAnimationFrame(step);
-						return;
-					}
-
-					if (waitElapsed > Date.now()) {
-						requestAnimationFrame(step);
-						return;
-					}
-
-					if (
-						scrollTop < Math.min(startTarget, state.calculatedTargetScrollTop)
-					) {
-						if (state.animation?.behavior === behavior) {
-							if (behavior === "instant") {
-								state.scrollTop = state.calculatedTargetScrollTop;
+							if (isSelecting()) {
 								requestAnimationFrame(step);
 								return;
 							}
 
-							state.velocity =
-								(behavior.damping * state.velocity +
-									behavior.stiffness * state.scrollDifference) /
-								behavior.mass;
-							state.accumulated += state.velocity * tickDelta;
-							state.scrollTop += state.accumulated;
-
-							if (state.scrollTop !== scrollTop) {
-								state.accumulated = 0;
+							if (waitElapsed > Date.now()) {
+								requestAnimationFrame(step);
+								return;
 							}
+
+							if (
+								scrollTop <
+								Math.min(startTarget, state.calculatedTargetScrollTop)
+							) {
+								if (state.animation?.behavior === behavior) {
+									if (behavior === "instant") {
+										state.scrollTop = state.calculatedTargetScrollTop;
+										requestAnimationFrame(step);
+										return;
+									}
+
+									state.velocity =
+										(behavior.damping * state.velocity +
+											behavior.stiffness * state.scrollDifference) /
+										behavior.mass;
+									state.accumulated += state.velocity * tickDelta;
+									state.scrollTop += state.accumulated;
+
+									if (state.scrollTop !== scrollTop) {
+										state.accumulated = 0;
+									}
+								}
+
+								requestAnimationFrame(step);
+								return;
+							}
+
+							if (durationElapsed > Date.now()) {
+								startTarget = state.calculatedTargetScrollTop;
+
+								requestAnimationFrame(step);
+								return;
+							}
+
+							state.animation = undefined;
+
+							/**
+							 * If we're still below the target, then queue
+							 * up another scroll to the bottom with the last
+							 * requested animation.
+							 */
+							if (state.scrollTop < state.calculatedTargetScrollTop) {
+								resolve(
+									scrollToBottom({
+										animation: mergeAnimations(
+											optionsRef.current,
+											optionsRef.current.resize,
+										),
+										ignoreEscapes,
+										duration:
+											Math.max(0, durationElapsed - Date.now()) || undefined,
+									}),
+								);
+								return;
+							}
+
+							resolve(state.isAtBottom);
+						} catch (error) {
+							state.animation = undefined;
+							reject(error);
 						}
+					};
 
-						requestAnimationFrame(step);
-						return;
-					}
-
-					if (durationElapsed > Date.now()) {
-						startTarget = state.calculatedTargetScrollTop;
-
-						requestAnimationFrame(step);
-						return;
-					}
-
-					state.animation = undefined;
-
-					/**
-					 * If we're still below the target, then queue
-					 * up another scroll to the bottom with the last
-					 * requested animation.
-					 */
-					if (state.scrollTop < state.calculatedTargetScrollTop) {
-						resolveAnimation(
-							scrollToBottom({
-								animation: mergeAnimations(
-									optionsRef.current,
-									optionsRef.current.resize,
-								),
-								ignoreEscapes,
-								duration:
-									Math.max(0, durationElapsed - Date.now()) || undefined,
-							}),
-						);
-						return;
-					}
-
-					resolveAnimation(state.isAtBottom);
-				};
-
-				requestAnimationFrame(step);
+					requestAnimationFrame(step);
+				});
 
 				return promise.then((isAtBottom) => {
 					requestAnimationFrame(() => {
