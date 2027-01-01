@@ -79,7 +79,7 @@ export type GetTargetScrollTop = (
 ) => number;
 
 export interface StickToBottomOptions extends SpringAnimation {
-	resize?: Animation;
+	resize?: Animation | boolean;
 	initial?: Animation | boolean;
 	targetScrollTop?: GetTargetScrollTop;
 }
@@ -328,21 +328,38 @@ export const useStickToBottom = (
 						return next();
 					}
 
-					if (
-						scrollTop < Math.min(startTarget, state.calculatedTargetScrollTop)
-					) {
+					const shouldFollowResize =
+						!scrollOptions.preserveScrollPosition ||
+						optionsRef.current.resize !== false;
+					const targetScrollTop = Math.min(
+						startTarget,
+						state.calculatedTargetScrollTop,
+					);
+
+					if (scrollTop < targetScrollTop) {
 						if (state.animation?.behavior === behavior) {
 							if (behavior === "instant") {
-								state.scrollTop = state.calculatedTargetScrollTop;
+								state.scrollTop = shouldFollowResize
+									? state.calculatedTargetScrollTop
+									: targetScrollTop;
 								return next();
 							}
 
+							const scrollDifference = shouldFollowResize
+								? state.scrollDifference
+								: targetScrollTop - scrollTop;
+
 							state.velocity =
 								(behavior.damping * state.velocity +
-									behavior.stiffness * state.scrollDifference) /
+									behavior.stiffness * scrollDifference) /
 								behavior.mass;
 							state.accumulated += state.velocity * tickDelta;
-							state.scrollTop += state.accumulated;
+							state.scrollTop = shouldFollowResize
+								? state.scrollTop + state.accumulated
+								: Math.min(
+										state.scrollTop + state.accumulated,
+										targetScrollTop,
+									);
 
 							if (state.scrollTop !== scrollTop) {
 								state.accumulated = 0;
@@ -352,7 +369,7 @@ export const useStickToBottom = (
 						return next();
 					}
 
-					if (durationElapsed > Date.now()) {
+					if (durationElapsed > Date.now() && shouldFollowResize) {
 						startTarget = state.calculatedTargetScrollTop;
 
 						return next();
@@ -365,7 +382,10 @@ export const useStickToBottom = (
 					 * up another scroll to the bottom with the last
 					 * requested animation.
 					 */
-					if (state.scrollTop < state.calculatedTargetScrollTop) {
+					if (
+						state.scrollTop < state.calculatedTargetScrollTop &&
+						shouldFollowResize
+					) {
 						return scrollToBottom({
 							animation: mergeAnimations(
 								optionsRef.current,
@@ -542,24 +562,31 @@ export const useStickToBottom = (
 			setIsNearBottom(state.isNearBottom);
 
 			if (difference >= 0) {
-				/**
-				 * If it's a positive resize, scroll to the bottom when
-				 * we're already at the bottom.
-				 */
-				const animation = mergeAnimations(
-					optionsRef.current,
-					previousHeight
-						? optionsRef.current.resize
-						: optionsRef.current.initial,
-				);
+				const resizeOption = previousHeight
+					? optionsRef.current.resize
+					: optionsRef.current.initial;
 
-				scrollToBottom({
-					animation,
-					wait: true,
-					preserveScrollPosition: true,
-					duration:
-						animation === "instant" ? undefined : RETAIN_ANIMATION_DURATION_MS,
-				});
+				if (resizeOption === false) {
+					if (!state.isNearBottom) {
+						setIsAtBottom(false);
+					}
+				} else {
+					/**
+					 * If it's a positive resize, scroll to the bottom when
+					 * we're already at the bottom.
+					 */
+					const animation = mergeAnimations(optionsRef.current, resizeOption);
+
+					scrollToBottom({
+						animation,
+						wait: true,
+						preserveScrollPosition: true,
+						duration:
+							animation === "instant"
+								? undefined
+								: RETAIN_ANIMATION_DURATION_MS,
+					});
+				}
 			} else {
 				/**
 				 * Else if it's a negative resize, check if we're near the bottom
