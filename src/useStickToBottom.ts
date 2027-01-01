@@ -134,17 +134,21 @@ const RETAIN_ANIMATION_DURATION_MS = 350;
 
 let mouseDown = false;
 
+const releaseMouse = () => {
+	mouseDown = false;
+};
+
 globalThis.document?.addEventListener("mousedown", () => {
 	mouseDown = true;
 });
 
-globalThis.document?.addEventListener("mouseup", () => {
-	mouseDown = false;
-});
-
-globalThis.document?.addEventListener("click", () => {
-	mouseDown = false;
-});
+globalThis.document?.addEventListener("mouseup", releaseMouse);
+globalThis.document?.addEventListener("click", releaseMouse);
+globalThis.window?.addEventListener("mouseup", releaseMouse, true);
+globalThis.window?.addEventListener("pointerup", releaseMouse, true);
+globalThis.window?.addEventListener("pointercancel", releaseMouse, true);
+globalThis.window?.addEventListener("dragend", releaseMouse, true);
+globalThis.window?.addEventListener("blur", releaseMouse);
 
 export const useStickToBottom = (
 	options: StickToBottomOptions = {},
@@ -162,7 +166,7 @@ export const useStickToBottom = (
 		}
 
 		const selection = window.getSelection();
-		if (!selection || !selection.rangeCount) {
+		if (!selection || !selection.rangeCount || selection.isCollapsed) {
 			return false;
 		}
 
