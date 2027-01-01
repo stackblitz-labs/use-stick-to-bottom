@@ -166,11 +166,15 @@ export const useStickToBottom = (
 			return false;
 		}
 
-		const range = selection.getRangeAt(0);
-		return (
-			range.commonAncestorContainer.contains(scrollRef.current) ||
-			scrollRef.current?.contains(range.commonAncestorContainer)
-		);
+		try {
+			const range = selection.getRangeAt(0);
+			return (
+				range.commonAncestorContainer.contains(scrollRef.current) ||
+				scrollRef.current?.contains(range.commonAncestorContainer)
+			);
+		} catch {
+			return false;
+		}
 	}, []);
 
 	const setIsAtBottom = useCallback((isAtBottom: boolean) => {
